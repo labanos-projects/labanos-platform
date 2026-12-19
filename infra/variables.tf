@@ -16,7 +16,7 @@ variable "github_org" {
 # App repos that deploy to this platform. Each gets its own deploy service account that only its repo can use.
 variable "apps" {
   type    = list(string)
-  default = ["cellar", "investtracker"]
+  default = ["cellar", "investtracker", "di"]
 }
 
 variable "environments" {
