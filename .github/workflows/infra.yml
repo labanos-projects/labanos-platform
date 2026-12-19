@@ -1,0 +1,76 @@
+name: Infrastructure (OpenTofu)
+
+# Pull requests touching infra/: fmt + validate + plan (shown in the run summary).
+# Push to main: apply. Manual run: plan or apply.
+# Logs in to Google Cloud with Workload Identity Federation (no keys); needs the org variables
+# GCP_WIF_PROVIDER and GCP_INFRA_SA printed by bootstrap/bootstrap.sh.
+
+on:
+  pull_request:
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  push:
+    branches: [main]
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write   # for Workload Identity Federation
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+jobs:
+  tofu:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      HAS_GCP: ${{ vars.GCP_WIF_PROVIDER != '' && vars.GCP_INFRA_SA != '' }}
+      DO_APPLY: ${{ (github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply') }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+
+      - name: Format
+        run: tofu fmt -check -recursive
+
+      - name: Validate (no cloud access needed)
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      - name: Google Cloud login
+        if: env.HAS_GCP == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_INFRA_SA }}
+
+      - name: Not connected yet
+        if: env.HAS_GCP != 'true'
+        run: echo "::notice::GCP_WIF_PROVIDER / GCP_INFRA_SA not set — run bootstrap/bootstrap.sh first. Only fmt + validate ran."
+
+      - name: Plan
+        if: env.HAS_GCP == 'true'
+        run: |
+          rm -rf .terraform
+          tofu init -input=false
+          tofu plan -input=false -no-color -out=tfplan | tee plan.txt
+          { echo '### OpenTofu plan'; echo '```'; tail -n 80 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply
+        if: env.HAS_GCP == 'true' && env.DO_APPLY == 'true'
+        run: |
+          tofu apply -input=false -auto-approve tfplan
+          tofu output -no-color >> "$GITHUB_STEP_SUMMARY"
