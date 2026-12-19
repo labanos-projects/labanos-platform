@@ -168,3 +168,28 @@ resource "google_project_iam_member" "run_sql_client" {
   role     = "roles/cloudsql.client"
   member   = "serviceAccount:${google_service_account.run[each.key].email}"
 }
+
+# ── Data sync (staging only) ────────────────────────────────────────────────────────
+# The app repo's "sync staging" workflow copies the live one.com data into <app>_staging and the files into the staging
+# bucket. It runs as the deploy account, so that account gets SQL connect, the staging DB password and the staging bucket
+# — never prod's.
+resource "google_project_iam_member" "deploy_sql_client" {
+  for_each = var.enable_sql ? toset(var.apps) : toset([])
+  project  = var.project_id
+  role     = "roles/cloudsql.client"
+  member   = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "deploy_staging_db_password" {
+  for_each  = var.enable_sql ? toset(var.apps) : toset([])
+  secret_id = google_secret_manager_secret.db_password["${each.key}-staging"].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
+
+resource "google_storage_bucket_iam_member" "deploy_staging_files" {
+  for_each = toset(var.apps)
+  bucket   = google_storage_bucket.files["${each.key}-staging"].name
+  role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
