@@ -1,0 +1,61 @@
+name: Platform services (Cloud Run)
+
+# Shared services that belong to no single app. Today: claude-sql (services/claude-sql/), Claude's admin SQL endpoint
+# for the apps' Cloud SQL databases. Push to main touching services/ → build + deploy; manual run → same.
+# Runs as the github-infra account (WIF). The token and DB password come from Secret Manager (infra/claude_sql.tf).
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/**', '.github/workflows/services.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: services
+  cancel-in-progress: false
+
+jobs:
+  claude-sql:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || secrets.GCP_REGION }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER || secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_INFRA_SA || secrets.GCP_INFRA_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build, push, deploy
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT/apps/claude-sql:${GITHUB_SHA::12}"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" services/claude-sql
+          docker push "$IMAGE"
+          gcloud run deploy claude-sql --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
+            --service-account "run-claude-sql@$PROJECT.iam.gserviceaccount.com" \
+            --add-cloudsql-instances "$PROJECT:$REGION:labanos-mysql" \
+            --set-env-vars "DB_SOCKET=/cloudsql/$PROJECT:$REGION:labanos-mysql,DB_USER=claude" \
+            --set-secrets "CLAUDE_SQL_TOKEN=claude-sql-token:latest,DB_PASS=claude-sql-db-password:latest" \
+            --allow-unauthenticated --min-instances 0 --max-instances 2 --memory 256Mi --timeout 60 --quiet
+          echo "URL=$(gcloud run services describe claude-sql --region "$REGION" --project "$PROJECT" --format='value(status.url)')" >> "$GITHUB_ENV"
+
+      - name: Smoke test (no token → 401; with the token → SELECT 1)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/" -H 'Content-Type: application/json' -d '{"sql":"SELECT 1"}')
+          [ "$code" = 401 ] || { echo "::error::Expected 401 without a token, got $code"; exit 1; }
+          TOKEN=$(gcloud secrets versions access latest --secret=claude-sql-token --project "$PROJECT"); echo "::add-mask::$TOKEN"
+          for db in cellar_prod investtracker_prod di_prod; do
+            out=$(curl -s -X POST "$URL/" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "{\"db\":\"$db\",\"sql\":\"SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE()\"}")
+            echo "$db → $out"
+            echo "$out" | grep -q '"row_count":1' || { echo "::error::$db query failed"; exit 1; }
+          done
+          echo "::notice::claude-sql is up at $URL/"

@@ -25,3 +25,10 @@ app by app, Cellar first; frontends stay on one.com for now).
 - Branch `claude/<topic>`, small PRs; Claude merges once checks pass (Peter prefers that).
 - No keys or passwords in the repo or in workflow logs; GitHub ↔ Google only via WIF.
 - Local `tofu init` can't reach the provider registry from Claude's sandbox — validation runs in CI.
+
+## Platform services
+- `services/claude-sql/` → Cloud Run `claude-sql` (deployed by `.github/workflows/services.yml`, infra in `infra/claude_sql.tf`):
+  Claude's admin SQL endpoint for all apps' Cloud SQL databases. POST `{db, sql, params}` with `Authorization: Bearer <token>`;
+  `db` ∈ `<app>_<env>` / `core_<env>` (default `cellar_prod`). DDL/GRANT blocked; queries logged without parameter values.
+  Token: `gcloud secrets versions access latest --secret=claude-sql-token --project labanos-platform`. MySQL user `claude`.
+  Replaces the one.com `labanos.dk/sql.php` (investtracker), whose data is frozen since the move.
