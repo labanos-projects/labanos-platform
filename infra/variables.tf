@@ -24,10 +24,10 @@ variable "environments" {
   default = ["staging", "prod"]
 }
 
-# Cloud SQL starts billing the moment it exists (smallest tier ≈ $8/month). Off until Peter says go.
+# Cloud SQL bills from the moment it exists (smallest tier ≈ $8/month). Switched on 2026-12-19 with Peter's go.
 variable "enable_sql" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "sql_tier" {
