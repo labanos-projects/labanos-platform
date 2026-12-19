@@ -169,7 +169,7 @@ resource "google_project_iam_member" "run_sql_client" {
   member   = "serviceAccount:${google_service_account.run[each.key].email}"
 }
 
-# ── Data sync (staging only) ────────────────────────────────────────────────────────
+# ── Data sync ────────────────────────────────────────────────────────
 # The app repo's "sync staging" workflow copies the live one.com data into <app>_staging and the files into the staging
 # bucket. It runs as the deploy account, so that account gets SQL connect, the staging DB password and the staging bucket
 # — never prod's.
@@ -200,4 +200,19 @@ resource "google_storage_bucket_iam_member" "deploy_staging_bucket_read" {
   bucket   = google_storage_bucket.files["${each.key}-staging"].name
   role     = "roles/storage.legacyBucketReader"
   member   = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
+
+# Cutover (and re-syncs until one.com is retired): the same sync into <app>_prod and the prod bucket.
+resource "google_secret_manager_secret_iam_member" "deploy_prod_db_password" {
+  for_each  = var.enable_sql ? toset(var.apps) : toset([])
+  secret_id = google_secret_manager_secret.db_password["${each.key}-prod"].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
+
+resource "google_storage_bucket_iam_member" "deploy_prod_files" {
+  for_each = toset(flatten([for a in var.apps : [for r in ["roles/storage.objectAdmin", "roles/storage.legacyBucketReader"] : "${a}|${r}"]]))
+  bucket   = google_storage_bucket.files["${split("|", each.key)[0]}-prod"].name
+  role     = split("|", each.key)[1]
+  member   = "serviceAccount:${google_service_account.deploy[split("|", each.key)[0]].email}"
 }
