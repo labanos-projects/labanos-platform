@@ -18,7 +18,7 @@ app by app, Cellar first; frontends stay on one.com for now).
 ## Google Cloud
 - Project `labanos-platform`, region `europe-west1`. Environments `staging` and `prod` share one Cloud SQL instance
   (separate databases) to keep cost down.
-- **Money:** Cloud SQL is behind `enable_sql` (default false) — it bills from the moment it exists. Don't switch on paid
+- **Money:** Cloud SQL (`enable_sql`, on since 2026-12-19) bills from the moment it exists. Don't switch on paid
   resources without Peter's yes.
 
 ## Working agreements
