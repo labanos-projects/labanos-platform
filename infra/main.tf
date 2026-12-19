@@ -52,7 +52,8 @@ resource "google_storage_bucket_iam_member" "run_files" {
   member   = "serviceAccount:${google_service_account.run[each.key].email}"
 }
 
-# Deploy identity used by GitHub Actions in the app's own repo.
+# Deploy identity used by GitHub Actions in the app's own repo. run.admin (not developer) so a deploy can make the
+# service public (allUsers → invoker); the app checks its own logins.
 resource "google_service_account" "deploy" {
   for_each     = toset(var.apps)
   account_id   = "deploy-${each.key}"
@@ -67,7 +68,7 @@ resource "google_service_account_iam_member" "deploy_wif" {
 }
 
 resource "google_project_iam_member" "deploy_roles" {
-  for_each = { for pair in setproduct(var.apps, ["roles/run.developer", "roles/artifactregistry.writer"]) : "${pair[0]}|${pair[1]}" => pair }
+  for_each = { for pair in setproduct(var.apps, ["roles/run.admin", "roles/artifactregistry.writer"]) : "${pair[0]}|${pair[1]}" => pair }
   project  = var.project_id
   role     = each.value[1]
   member   = "serviceAccount:${google_service_account.deploy[each.value[0]].email}"
