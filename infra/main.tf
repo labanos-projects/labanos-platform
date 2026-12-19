@@ -193,3 +193,11 @@ resource "google_storage_bucket_iam_member" "deploy_staging_files" {
   role     = "roles/storage.objectAdmin"
   member   = "serviceAccount:${google_service_account.deploy[each.key].email}"
 }
+
+# gcloud storage rsync also reads the bucket itself (storage.buckets.get), which objectAdmin doesn't include.
+resource "google_storage_bucket_iam_member" "deploy_staging_bucket_read" {
+  for_each = toset(var.apps)
+  bucket   = google_storage_bucket.files["${each.key}-staging"].name
+  role     = "roles/storage.legacyBucketReader"
+  member   = "serviceAccount:${google_service_account.deploy[each.key].email}"
+}
