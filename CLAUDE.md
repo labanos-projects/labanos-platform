@@ -32,3 +32,7 @@ app by app, Cellar first; frontends stay on one.com for now).
   `db` ∈ `<app>_<env>` / `core_<env>` (default `cellar_prod`). DDL/GRANT blocked; queries logged without parameter values.
   Token: `gcloud secrets versions access latest --secret=claude-sql-token --project labanos-platform`. MySQL user `claude`.
   Replaces the one.com `labanos.dk/sql.php` (investtracker), whose data is frozen since the move.
+
+## fitness-buddy
+- `infra/fitness_buddy.tf`: buckets, accounts and the Gemini key secret for `fitness-buddy-<env>` (workout composer and exercise
+  pictures, used by Fitness Buddy and Health Buddy). No database. Code and deploy workflow live in `fitness_buddy`.
